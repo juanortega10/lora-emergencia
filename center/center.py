@@ -1,17 +1,16 @@
 #!/usr/bin/env python3
 """
-Centro de operaciones - MVP.
-Lee el gateway LoRa por serial y muestra un tablero en vivo de reportes.
+Centro de operaciones - MVP con mapa.
+Lee el gateway LoRa por serial y muestra los reportes en un mapa + tablero en vivo.
+
+La ubicacion es la del NODO (viene en el mensaje). El GPS del telefono no se usa:
+navigator.geolocation esta bloqueado en HTTP y el portal cautivo es HTTP.
 
 Requisitos:  pip install pyserial   (o: pip install pyserial --break-system-packages)
 Uso:
     python3 center.py <puerto_serial> [--port 8080]
-Ejemplos:
-    python3 center.py /dev/ttyUSB0                 # Raspberry Pi
-    python3 center.py /dev/cu.usbserial-XXXX       # macOS
-    python3 center.py --demo                       # sin hardware, datos de prueba
-
-Abre http://localhost:8080 en el navegador.
+    python3 center.py --demo
+El mapa usa tiles de OpenStreetMap: el centro necesita internet (su uplink) para verlos.
 """
 import sys
 import json
@@ -20,37 +19,30 @@ import time
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-REPORTS = []          # lista de dicts
+REPORTS = []
 LOCK = threading.Lock()
 
-TIPOS = {
-    "agua":    {"label": "Agua / comida", "color": "#1570ef"},
-    "medico":  {"label": "Ayuda medica",  "color": "#d92d20"},
-    "rescate": {"label": "Rescate",       "color": "#b42318"},
-    "asalvo":  {"label": "A salvo",        "color": "#067647"},
-}
 
-
-def add_report(node, tipo, detalle, rssi, snr):
+def add_report(node, tipo, detalle, lat, lon, rssi, snr):
     with LOCK:
         REPORTS.append({
             "node": node, "tipo": tipo, "detalle": detalle,
-            "rssi": rssi, "snr": snr, "t": time.time(),
+            "lat": lat, "lon": lon, "rssi": rssi, "snr": snr, "t": time.time(),
         })
 
 
 def parse_line(line):
-    # RECV|nodeID|tipo|detalle|seq|RSSI:x|SNR:y
+    # RECV|node|tipo|detalle|lat|lon|seq|RSSI:x|SNR:y
     if not line.startswith("RECV|"):
         return
     p = line.split("|")
-    if len(p) < 7:
+    if len(p) < 9:
         return
-    node, tipo, detalle = p[1], p[2], p[3]
-    rssi = p[5].replace("RSSI:", "").strip()
-    snr = p[6].replace("SNR:", "").strip()
-    add_report(node, tipo, detalle, rssi, snr)
-    print(f"[REPORTE] {node} {tipo} '{detalle}' RSSI={rssi} SNR={snr}")
+    node, tipo, detalle, lat, lon = p[1], p[2], p[3], p[4], p[5]
+    rssi = p[7].replace("RSSI:", "").strip()
+    snr = p[8].replace("SNR:", "").strip()
+    add_report(node, tipo, detalle, lat, lon, rssi, snr)
+    print(f"[REPORTE] {node} {tipo} '{detalle}' @({lat},{lon}) RSSI={rssi}")
 
 
 def serial_reader(port, baud=115200):
@@ -80,15 +72,15 @@ def serial_reader(port, baud=115200):
 
 def demo_feeder():
     demo = [
-        ("a3f21c", "rescate", "apto 401, 2do piso", "-45", "9.5"),
-        ("a3f21c", "medico", "senora mayor consciente", "-52", "8.0"),
-        ("b1c2d3", "agua", "familia 4 personas", "-88", "6.2"),
-        ("a3f21c", "asalvo", "sali del edificio", "-40", "9.8"),
+        ("a3f21c", "rescate", "apto 401, 2do piso", "4.6767", "-74.0483", "-45", "9.5"),
+        ("a3f21c", "medico", "senora mayor consciente", "4.6767", "-74.0483", "-52", "8.0"),
+        ("b1c2d3", "agua", "familia 4 personas", "4.6712", "-74.0530", "-88", "6.2"),
+        ("c4d5e6", "asalvo", "sali del edificio", "4.6801", "-74.0455", "-40", "9.8"),
     ]
     i = 0
     while True:
-        n, t, d, r, s = demo[i % len(demo)]
-        add_report(n, t, d, r, s)
+        n, t, d, la, lo, r, s = demo[i % len(demo)]
+        add_report(n, t, d, la, lo, r, s)
         print(f"[DEMO] {n} {t} '{d}'")
         i += 1
         time.sleep(6)
@@ -97,33 +89,45 @@ def demo_feeder():
 PAGE = """<!doctype html><html lang='es'><head><meta charset='utf-8'>
 <meta name='viewport' content='width=device-width,initial-scale=1'>
 <title>Puesto de mando</title>
+<link rel='stylesheet' href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'/>
+<script src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'></script>
 <style>
 body{font-family:-apple-system,Arial,sans-serif;margin:0;background:#0f1115;color:#e7e9ee}
-.hdr{background:#d92d20;padding:14px 18px}.hdr h1{margin:0;font-size:20px;color:#fff}
-.counts{display:flex;gap:10px;padding:14px 18px;flex-wrap:wrap}
-.pill{background:#1a1d24;border:1px solid #2a2f3a;border-radius:10px;padding:10px 14px;min-width:90px}
-.pill b{display:block;font-size:22px}.pill span{font-size:12px;color:#9aa2b1}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;padding:0 18px 24px}
-.card{background:#1a1d24;border-left:6px solid #444;border-radius:10px;padding:12px 14px}
-.tipo{font-weight:700;font-size:15px}
-.det{color:#c7ccd6;margin:6px 0;font-size:14px}
-.meta{color:#8a93a3;font-size:12px}
-.fresh{outline:2px solid #f79009}
-.empty{padding:40px;text-align:center;color:#8a93a3}
+.hdr{background:#d92d20;padding:12px 18px}.hdr h1{margin:0;font-size:19px;color:#fff}
+.counts{display:flex;gap:8px;padding:10px 18px;flex-wrap:wrap}
+.pill{background:#1a1d24;border:1px solid #2a2f3a;border-radius:10px;padding:8px 12px;min-width:80px}
+.pill b{display:block;font-size:20px}.pill span{font-size:11px;color:#9aa2b1}
+#map{height:46vh;margin:0 18px;border-radius:10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;padding:12px 18px 24px}
+.card{background:#1a1d24;border-left:6px solid #444;border-radius:10px;padding:10px 12px}
+.tipo{font-weight:700;font-size:14px}.det{color:#c7ccd6;margin:5px 0;font-size:13px}
+.meta{color:#8a93a3;font-size:11px}.fresh{outline:2px solid #f79009}
+.empty{padding:30px;text-align:center;color:#8a93a3}
 </style></head><body>
 <div class='hdr'><h1>PUESTO DE MANDO - reportes en vivo</h1></div>
 <div class='counts' id='counts'></div>
+<div id='map'></div>
 <div class='grid' id='grid'></div>
 <script>
 const TIPOS={agua:['Agua / comida','#1570ef'],medico:['Ayuda medica','#d92d20'],rescate:['Rescate','#b42318'],asalvo:['A salvo','#067647']};
+let map=L.map('map').setView([4.6767,-74.0483],14);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'OSM'}).addTo(map);
+let markers=[];
 function ago(t){const s=Math.floor(Date.now()/1000-t);if(s<60)return s+'s';if(s<3600)return Math.floor(s/60)+'m';return Math.floor(s/3600)+'h';}
 async function tick(){
- let r=await fetch('/api/reports');let d=await r.json();
- d.sort((a,b)=>b.t-a.t);
+ let r=await fetch('/api/reports');let d=await r.json();d.sort((a,b)=>b.t-a.t);
  let c={agua:0,medico:0,rescate:0,asalvo:0};d.forEach(x=>c[x.tipo]=(c[x.tipo]||0)+1);
  document.getElementById('counts').innerHTML=
    `<div class='pill'><b>${d.length}</b><span>total</span></div>`+
    Object.keys(TIPOS).map(k=>`<div class='pill'><b>${c[k]||0}</b><span>${TIPOS[k][0]}</span></div>`).join('');
+ markers.forEach(m=>map.removeLayer(m));markers=[];
+ d.forEach(x=>{
+   let la=parseFloat(x.lat),lo=parseFloat(x.lon);if(isNaN(la)||isNaN(lo))return;
+   let ti=TIPOS[x.tipo]||[x.tipo,'#888'];
+   let m=L.circleMarker([la,lo],{radius:10,color:ti[1],fillColor:ti[1],fillOpacity:.8})
+     .bindPopup(`<b style='color:${ti[1]}'>${ti[0]}</b><br>${x.detalle||'-'}<br><small>nodo ${x.node} · hace ${ago(x.t)}</small>`);
+   m.addTo(map);markers.push(m);
+ });
  let g=document.getElementById('grid');
  if(!d.length){g.innerHTML="<div class='empty'>Sin reportes todavia. Esperando la red...</div>";return;}
  g.innerHTML=d.map(x=>{
@@ -131,7 +135,7 @@ async function tick(){
    return `<div class='card ${fresh}' style='border-left-color:${ti[1]}'>
      <div class='tipo' style='color:${ti[1]}'>${ti[0]}</div>
      <div class='det'>${x.detalle||'-'}</div>
-     <div class='meta'>nodo ${x.node} · hace ${ago(x.t)} · RSSI ${x.rssi} · SNR ${x.snr}</div></div>`;
+     <div class='meta'>nodo ${x.node} · ${x.lat},${x.lon} · hace ${ago(x.t)} · RSSI ${x.rssi}</div></div>`;
  }).join('');
 }
 tick();setInterval(tick,2000);
@@ -159,9 +163,9 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("serial", nargs="?", default=None, help="puerto serial del gateway")
-    ap.add_argument("--port", type=int, default=8080, help="puerto HTTP")
-    ap.add_argument("--demo", action="store_true", help="sin hardware, datos de prueba")
+    ap.add_argument("serial", nargs="?", default=None)
+    ap.add_argument("--port", type=int, default=8080)
+    ap.add_argument("--demo", action="store_true")
     args = ap.parse_args()
 
     if args.demo:

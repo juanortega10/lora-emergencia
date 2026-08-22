@@ -27,6 +27,11 @@ DNSServer dnsServer;
 WebServer server(80);
 
 String NODE_ID = "a3f21c";
+// Ubicacion FIJA de este nodo (se configura al desplegarlo).
+// Cada nodo lleva sus coordenadas; el reporte usa la ubicacion del nodo,
+// no el GPS del telefono (bloqueado en HTTP). Ejemplo: Parque de la 93, Bogota.
+String NODE_LAT = "4.6767";
+String NODE_LON = "-74.0483";
 int seq = 0;
 
 // ---------- HTML ----------
@@ -86,7 +91,7 @@ bool enviarReporte(String tipo, String detalle) {
   if (detalle.length() > 60) detalle = detalle.substring(0, 60);
   if (detalle.length() == 0) detalle = "-";
 
-  String msg = NODE_ID + "|" + tipo + "|" + detalle + "|" + String(seq);
+  String msg = NODE_ID + "|" + tipo + "|" + detalle + "|" + NODE_LAT + "|" + NODE_LON + "|" + String(seq);
   seq++;
   Serial.println("[NODO] TX: " + msg);
   radio.transmit(msg);
