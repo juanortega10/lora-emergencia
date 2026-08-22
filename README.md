@@ -12,13 +12,19 @@ Este repo tiene el firmware que ya funciona entre dos placas, los scripts para f
 - ✅ Enlace bidireccional con ACK. El gateway confirma cada reporte.
 - ✅ Toolchain macOS con `arduino-cli` + RadioLib.
 
-Prueba real medida entre 2 placas a ~20 cm:
+Pruebas reales medidas entre 2 placas a ~20 cm:
 
+Una vía (gateway recibe el reporte):
 ```
 RECV|a3f21c|atrapado|apto401|604232|RSSI:-23.00|SNR:9.50
 ```
 
-RSSI −23 dBm, SNR 9.5 dB. La cadena completa: nodo → LoRa 915 → gateway → serial.
+Bidireccional (el nodo recibe el ACK de vuelta):
+```
+[NODO] ACK recibido. RSSI:-21.00 SNR:9.25
+```
+
+La cadena completa: nodo → LoRa 915 → gateway → ACK → nodo. Con pérdidas ocasionales que dispara el reintento, comportamiento normal de LoRa sin CAD.
 
 ---
 
