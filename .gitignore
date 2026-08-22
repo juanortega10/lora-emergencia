@@ -18,3 +18,4 @@ __pycache__/
 *.pyc
 venv/
 .venv/
+nodo_portal_https/credentials.h
