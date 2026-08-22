@@ -50,6 +50,9 @@ lora-emergencia/
 ├── gateway_rx/               firmware: solo receptor (test más simple)
 ├── nodo_bidir/               firmware: nodo con ACK (bidireccional)
 ├── gateway_bidir/            firmware: gateway con ACK (bidireccional)
+├── nodo_portal/              firmware MVP: WiFi "AYUDA" + portal cautivo + LoRa
+├── center/
+│   └── center.py             MVP: dashboard en vivo del puesto de mando
 ├── scripts/
 │   ├── flash.sh              compilar y subir un firmware a una placa
 │   ├── monitor.sh            leer el serial de una placa
@@ -124,6 +127,51 @@ Con dos placas y dos puertos:
 | `gateway_bidir` | Gateway con ACK | Recibe, imprime, y confirma de vuelta al nodo |
 
 Empieza siempre por `nodo_tx` + `gateway_rx`. Si el enlace de una vía funciona, todo lo demás es software.
+
+---
+
+## MVP de emergencia (ciclo completo)
+
+El flujo mínimo: un civil pide ayuda desde su celular, sin app, y el reporte llega al puesto de mando.
+
+```
+📱 civil → WiFi "AYUDA" → NODO (portal) → LoRa → GATEWAY → USB → CENTRO (dashboard)
+```
+
+Componentes:
+- **Nodo** (`nodo_portal`): red WiFi abierta `AYUDA` + portal cautivo (sin app, sin JS). Botones: agua, médico, rescate, a salvo + detalle. Envía por LoRa y espera ACK.
+- **Gateway** (`gateway_bidir`): recibe el reporte, responde ACK, lo imprime por serial.
+- **Centro** (`center/center.py`): lee el gateway y muestra un tablero en vivo con contadores y color por tipo.
+
+### Cómo correrlo
+
+```bash
+# 1. Placa del nodo (crea la red AYUDA)
+./scripts/flash.sh nodo_portal /dev/cu.usbserial-AAAA
+
+# 2. Placa del gateway (conectada a la Mac o a la Pi)
+./scripts/flash.sh gateway_bidir /dev/cu.usbserial-BBBB
+
+# 3. Centro: lee el gateway y abre el tablero
+pip install pyserial          # o: pip install pyserial --break-system-packages
+python3 center/center.py /dev/cu.usbserial-BBBB
+# abre http://localhost:8080
+
+# 4. Con el celular: conéctate a la red WiFi "AYUDA".
+#    El portal se abre solo. Pide ayuda. El reporte aparece en el tablero.
+```
+
+Modo sin hardware para probar el tablero:
+```bash
+python3 center/center.py --demo
+```
+
+### Estado verificado
+
+- Nodo: `SoftAP 'AYUDA' en 192.168.4.1` + `LoRa OK`. ✅
+- Gateway: recibe + ACK. ✅
+- Centro: tablero + API de reportes. ✅
+- Falta probar en un teléfono real el disparo del portal cautivo (iOS lo abre solo; Android a veces pide abrir el navegador en `192.168.4.1`).
 
 ---
 

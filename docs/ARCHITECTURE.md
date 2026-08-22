@@ -49,8 +49,10 @@ Límites duros del SX1276 (no se pueden superar con este chip):
 
 - [x] Enlace LoRa una vía (nodo_tx + gateway_rx)
 - [x] Enlace bidireccional con ACK (nodo_bidir + gateway_bidir)
-- [ ] Portal cautivo en el nodo (WiFi `AYUDA` + formulario HTML)
-- [ ] Parser + mapa en la Raspberry Pi (base: `scripts/pi_reader.py`)
+- [x] Portal cautivo en el nodo (WiFi `AYUDA` + formulario, `nodo_portal`)
+- [x] Dashboard del centro que lee el gateway (`center/center.py`)
+- [ ] Probar el portal cautivo en teléfonos reales (iOS / Android)
+- [ ] Mapa geográfico (hoy es tablero por nodo, sin GPS)
 - [ ] Agregación en el borde (resumen por nodo)
 - [ ] CAD antes de transmitir
 - [ ] nodeID derivado de la MAC
